@@ -16,7 +16,7 @@ Hecha para leer cursos de ciberseguridad en inglés (HackTheBox, TryHackMe, docu
 ![Chrome · Edge · Brave](https://img.shields.io/badge/Chrome%20·%20Edge%20·%20Brave-✓-0a0a0a?style=flat-square)
 ![Firefox · LibreWolf](https://img.shields.io/badge/Firefox%20·%20LibreWolf-✓-0a0a0a?style=flat-square)
 
-[**Descargar para Chrome**](https://github.com/naelserin1/transword/releases/latest/download/TransWord-chrome.zip) · [**Descargar para Firefox**](https://github.com/naelserin1/transword/releases/latest/download/transword-firefox.xpi) · [Página](https://naelserin1.github.io/transword/)
+[**Descargar para Chrome**](https://github.com/naelserin1/transword/releases/latest/download/TransWord-chrome.zip) · [**Descargar para Firefox**](https://github.com/naelserin1/transword/releases/latest/download/transword-firefox.xpi) · [transword-app.vercel.app](https://transword-app.vercel.app)
 
 <br>
 
@@ -92,7 +92,7 @@ TransWord no tiene servidores, cuentas, publicidad ni estadísticas.
 - Si es una sola palabra, también va a **Wiktionary** para saber si es un verbo conjugado.
 - Los ajustes y las últimas palabras se guardan solo en tu navegador. Lo que buscás en ventanas privadas no queda en la lista.
 
-No selecciones contraseñas ni datos privados con la extensión activada. Política completa: [naelserin1.github.io/transword/privacidad.html](https://naelserin1.github.io/transword/privacidad.html).
+No selecciones contraseñas ni datos privados con la extensión activada. Política completa: [transword-app.vercel.app/privacidad](https://transword-app.vercel.app/privacidad).
 
 ## Para desarrollar
 
