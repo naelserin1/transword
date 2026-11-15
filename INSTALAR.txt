@@ -1,0 +1,24 @@
+TransWord · cómo instalarla en Chrome (también Edge, Brave u Opera)
+===================================================================
+
+1. Descomprimí este archivo .zip. Queda una carpeta llamada "TransWord".
+2. Mové esa carpeta a un lugar donde no la vayas a borrar (por ejemplo, Documentos).
+   Si borrás la carpeta, la extensión deja de funcionar.
+3. En el navegador, escribí en la barra de direcciones:  chrome://extensions
+   (en Edge: edge://extensions · en Brave: brave://extensions)
+4. Activá "Modo de desarrollador" (arriba a la derecha; en Edge, a la izquierda).
+5. Tocá "Cargar descomprimida" y elegí la carpeta "TransWord".
+6. Listo. Recargá las pestañas que tenías abiertas.
+
+Para tenerla a mano: tocá el ícono de la pieza de rompecabezas (arriba a la derecha)
+y fijá TransWord con el alfiler.
+
+Cómo se usa
+-----------
+- Doble clic en una palabra en inglés: la traducción aparece en una esquina.
+- Esc, la ✕ o un clic afuera la cierra.
+- Desde el ícono de TransWord se cambian los idiomas, la posición y el modo minimalista.
+
+Lo que seleccionás se manda al traductor de Google: no selecciones contraseñas ni datos privados.
+
+Versiones nuevas: https://github.com/naelserin1/transword/releases

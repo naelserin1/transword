@@ -4,19 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TransWord · Política de privacidad</title>
+<link rel="icon" href="icons/logo.svg">
 <style>
-  body { margin: 0; background: #f4f6f9; color: #1d2433; font: 16px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; }
-  main { max-width: 680px; margin: 0 auto; padding: 40px 16px 60px; }
-  h1 { font-size: 26px; margin: 0 0 4px; }
-  h2 { font-size: 18px; margin: 28px 0 6px; }
-  .fecha { color: #6b7385; font-size: 14px; }
+  :root { color-scheme: light dark; --bg: #fff; --fg: #0a0a0a; --muted: #6b6b6b; --line: #e6e6e6; --code: #f2f2f2; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0a0a0a; --fg: #fafafa; --muted: #9a9a9a; --line: #262626; --code: #1a1a1a; } }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.65 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+  main { max-width: 680px; margin: 0 auto; padding: 32px 16px 64px; }
+  .top { display: flex; align-items: center; gap: 10px; color: var(--fg); text-decoration: none; font-weight: 650; letter-spacing: -.02em; margin-bottom: 40px; }
+  .top img { width: 24px; height: 24px; }
+  h1 { font-size: 30px; letter-spacing: -.03em; line-height: 1.2; margin: 0 0 6px; }
+  h2 { font-size: 18px; letter-spacing: -.01em; margin: 32px 0 6px; padding-top: 24px; border-top: 1px solid var(--line); }
+  .fecha { color: var(--muted); font-size: 14px; }
   ul { padding-left: 20px; }
   li { margin: 4px 0; }
-  code { background: #e7ebf1; border-radius: 4px; padding: 0 5px; font-size: 14px; }
+  a { color: inherit; }
+  code { background: var(--code); border-radius: 4px; padding: 0 5px; font-size: 14px; }
 </style>
 </head>
 <body>
 <main>
+  <a class="top" href="./"><img src="icons/logo.svg" alt="">TransWord</a>
   <h1>Política de privacidad de TransWord</h1>
   <div class="fecha">Última actualización: 15 de noviembre de 2026</div>
 

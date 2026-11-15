@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TransWord · Traducí sin cambiar de pestaña</title>
+<meta name="description" content="Extensión gratis para Chrome y Firefox: seleccionás una palabra en inglés y ves la traducción dentro de su frase, en una esquina de la pantalla.">
+<meta property="og:title" content="TransWord">
+<meta property="og:description" content="Seleccioná una palabra y leé la traducción dentro de su frase, sin cambiar de pestaña.">
+<meta property="og:image" content="https://naelserin1.github.io/transword/assets/capturas/1-dark.png">
+<link rel="icon" href="icons/logo.svg">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #ffffff; --fg: #0a0a0a; --muted: #6b6b6b; --line: #e6e6e6; --card: #fafafa;
+    --btn-bg: #0a0a0a; --btn-fg: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #000000; --fg: #fafafa; --muted: #9a9a9a; --line: #262626; --card: #0a0a0a; --btn-bg: #fafafa; --btn-fg: #0a0a0a; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.6 "Inter", system-ui, -apple-system, "Segoe UI", "Noto Sans", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: inherit; }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 16px; }
+
+  nav { display: flex; align-items: center; justify-content: space-between; height: 64px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -.02em; text-decoration: none; }
+  .brand img { width: 26px; height: 26px; }
+  nav .links { display: flex; gap: 20px; font-size: 14px; }
+  nav .links a { color: var(--muted); text-decoration: none; }
+  nav .links a:hover { color: var(--fg); }
+
+  .hero { text-align: center; padding: 72px 0 40px; }
+  .pill {
+    display: inline-block; font: 500 12px/1 ui-monospace, "JetBrains Mono", Menlo, monospace;
+    letter-spacing: .04em; color: var(--muted); border: 1px solid var(--line); border-radius: 99px; padding: 7px 12px;
+  }
+  h1 { font-size: clamp(36px, 6.4vw, 64px); line-height: 1.04; letter-spacing: -.045em; margin: 22px auto 0; max-width: 820px; font-weight: 700; }
+  h1 mark { background: var(--fg); color: var(--bg); border-radius: 8px; padding: 0 .14em; }
+  .lead { font-size: clamp(17px, 2.2vw, 19px); color: var(--muted); max-width: 600px; margin: 22px auto 0; }
+  .cta { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; margin-top: 32px; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px; height: 46px; padding: 0 20px; border-radius: 10px;
+    font-weight: 600; font-size: 15px; text-decoration: none; border: 1px solid var(--fg); transition: opacity .15s;
+  }
+  .btn.primary { background: var(--btn-bg); color: var(--btn-fg); border-color: var(--btn-bg); }
+  .btn:hover { opacity: .82; }
+  .btn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  .small { color: var(--muted); font-size: 13px; margin-top: 14px; }
+
+  .shot { display: block; margin: 48px auto 0; border: 1px solid var(--line); border-radius: 14px; overflow: hidden; max-width: 1000px; }
+  .shot img { display: block; width: 100%; height: auto; }
+
+  section { padding: 88px 0 0; }
+  h2 { font-size: clamp(26px, 3.6vw, 36px); letter-spacing: -.035em; line-height: 1.15; margin: 0; }
+  .sub { color: var(--muted); margin: 10px 0 0; max-width: 560px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; margin-top: 36px; }
+  .feat { background: var(--bg); padding: 26px 24px 28px; }
+  .feat .n { font: 500 12px ui-monospace, "JetBrains Mono", Menlo, monospace; color: var(--muted); }
+  .feat h3 { margin: 14px 0 6px; font-size: 17px; letter-spacing: -.02em; }
+  .feat p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  .feat em { color: var(--fg); font-style: normal; font-weight: 600; }
+
+  .duo { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 36px; }
+  .duo figure { margin: 0; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+  .duo img { display: block; width: 100%; height: auto; }
+  .duo figcaption { padding: 12px 16px; font-size: 14px; color: var(--muted); border-top: 1px solid var(--line); }
+
+  .steps { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 36px; }
+  .card { border: 1px solid var(--line); border-radius: 14px; padding: 26px 26px 22px; background: var(--card); }
+  .card h3 { margin: 0; font-size: 18px; letter-spacing: -.02em; }
+  .card .for { color: var(--muted); font-size: 14px; margin: 2px 0 0; }
+  .card ol { margin: 18px 0 0; padding: 0; list-style: none; counter-reset: s; }
+  .card li { counter-increment: s; position: relative; padding: 0 0 12px 36px; font-size: 15px; }
+  .card li::before {
+    content: counter(s); position: absolute; left: 0; top: 1px; width: 22px; height: 22px; border-radius: 6px;
+    background: var(--fg); color: var(--bg); font: 600 12px/22px ui-monospace, Menlo, monospace; text-align: center;
+  }
+  code { font: 13.5px ui-monospace, "JetBrains Mono", Menlo, monospace; background: var(--line); border-radius: 5px; padding: 1px 6px; }
+  .card .btn { margin-top: 8px; height: 40px; font-size: 14px; }
+  .note { color: var(--muted); font-size: 13.5px; margin: 14px 0 0; }
+
+  .privacy { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; align-items: start; }
+  .privacy ul { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
+  .privacy li { padding: 14px 0; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 15px; }
+  .privacy li b { color: var(--fg); font-weight: 600; }
+
+  footer { margin-top: 96px; border-top: 1px solid var(--line); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; padding-top: 24px; padding-bottom: 40px; color: var(--muted); font-size: 14px; }
+  footer a { text-decoration: none; }
+  footer a:hover { color: var(--fg); }
+  footer .links { display: flex; gap: 18px; }
+
+  @media (max-width: 760px) {
+    nav .links a.hide { display: none; }
+    .hero { padding-top: 40px; }
+    .grid, .duo, .steps, .privacy { grid-template-columns: 1fr; }
+    .privacy { gap: 24px; }
+    section { padding-top: 64px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav>
+    <a class="brand" href="./"><img src="icons/logo.svg" alt="">TransWord</a>
+    <div class="links">
+      <a class="hide" href="#que-hace">Qué hace</a>
+      <a href="#instalar">Instalar</a>
+      <a href="https://github.com/naelserin1/transword">GitHub</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <span class="pill">Gratis · código abierto · sin cuentas</span>
+    <h1>Seleccioná una <mark>palabra</mark>. Entendé la frase.</h1>
+    <p class="lead">TransWord traduce lo que seleccionás dentro de su oración y te lo muestra en una esquina, sin tapar el texto ni cambiar de pestaña. Pensada para leer cursos de ciberseguridad en inglés.</p>
+    <div class="cta">
+      <a class="btn primary" href="https://github.com/naelserin1/transword/releases/latest/download/TransWord-chrome.zip">
+        <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Descargar para Chrome
+      </a>
+      <a class="btn" href="#firefox">Firefox y LibreWolf</a>
+    </div>
+    <p class="small">Chrome, Edge, Brave, Opera, Firefox y LibreWolf</p>
+
+    <picture class="shot">
+      <source media="(prefers-color-scheme: dark)" srcset="assets/capturas/1-dark.png">
+      <img src="assets/capturas/1.png" width="1280" height="800" alt="TransWord traduce went como buscamos dentro de su frase">
+    </picture>
+  </header>
+
+  <section id="que-hace">
+    <h2>Más que un traductor de palabras sueltas</h2>
+    <p class="sub">Un diccionario te da diez significados. TransWord mira la frase y te dice cuál es.</p>
+    <div class="grid">
+      <div class="feat"><span class="n">01</span><h3>Traduce en contexto</h3><p><em>went</em> en "then went for a public exploit" es <em>buscamos</em>, no "fue". Ves las dos y la frase entera.</p></div>
+      <div class="feat"><span class="n">02</span><h3>Explica la jerga de hacking</h3><p>101 términos que se dicen en inglés, como <em>payload</em>, <em>reverse shell</em> o <em>foothold</em>, explicados en español.</p></div>
+      <div class="feat"><span class="n">03</span><h3>Verbos conjugados</h3><p>Te dice el tiempo y la forma normal: <em>went</em> es pasado de <em>go</em>.</p></div>
+      <div class="feat"><span class="n">04</span><h3>7 idiomas</h3><p>Inglés, español, francés, italiano, japonés (con lectura), alemán y portugués. Detecta el idioma solo.</p></div>
+      <div class="feat"><span class="n">05</span><h3>Modo minimalista</h3><p>Solo la traducción, chiquita, en la esquina que elijas.</p></div>
+      <div class="feat"><span class="n">06</span><h3>Tus últimas palabras</h3><p>Repasá lo que buscaste. Se guarda solo en tu navegador.</p></div>
+    </div>
+
+    <div class="duo">
+      <figure>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/capturas/2-dark.png">
+          <img src="assets/capturas/2.png" width="1280" height="800" alt="Explicación del término reverse shell" loading="lazy">
+        </picture>
+        <figcaption>Selecciona <code>shell</code> y reconoce <code>reverse shell</code> entero.</figcaption>
+      </figure>
+      <figure>
+        <picture>
+          <source media="(prefers-color-scheme: dark)" srcset="assets/capturas/3-dark.png">
+          <img src="assets/capturas/3.png" width="1280" height="800" alt="Modo minimalista" loading="lazy">
+        </picture>
+        <figcaption>Modo minimalista: solo la traducción.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="instalar">
+    <h2>Instalala en un minuto</h2>
+    <p class="sub">Todavía no está en las tiendas, así que se instala a mano. Son pocos pasos.</p>
+    <div class="steps">
+      <div class="card">
+        <h3>Chrome, Edge, Brave, Opera</h3>
+        <p class="for">Queda instalada para siempre.</p>
+        <ol>
+          <li>Descargá el zip y descomprimilo. Guardá la carpeta <code>TransWord</code> en un lugar fijo.</li>
+          <li>Abrí <code>chrome://extensions</code> y activá <b>Modo de desarrollador</b>.</li>
+          <li>Tocá <b>Cargar descomprimida</b> y elegí la carpeta <code>TransWord</code>.</li>
+        </ol>
+        <a class="btn primary" href="https://github.com/naelserin1/transword/releases/latest/download/TransWord-chrome.zip">
+          <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>TransWord-chrome.zip
+        </a>
+      </div>
+      <div class="card" id="firefox">
+        <h3>Firefox y LibreWolf</h3>
+        <p class="for">Fija en LibreWolf, Firefox Developer y Nightly.</p>
+        <ol>
+          <li>En <code>about:config</code>, poné <code>xpinstall.signatures.required</code> en <code>false</code>.</li>
+          <li>Descargá el archivo <code>.xpi</code>.</li>
+          <li>En <code>about:addons</code> → engranaje → <b>Instalar complemento desde archivo…</b></li>
+        </ol>
+        <a class="btn" href="https://github.com/naelserin1/transword/releases/latest/download/transword-firefox.xpi">
+          <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>transword-firefox.xpi
+        </a>
+        <p class="note">En Firefox común se puede probar desde <code>about:debugging</code>, pero se borra al cerrar.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="privacy">
+    <div>
+      <h2>Sin servidores. Sin cuentas.</h2>
+      <p class="sub">TransWord no tiene servidores propios ni estadísticas. El código está abierto: podés revisar todo lo que hace.</p>
+    </div>
+    <ul>
+      <li><b>Google Translate</b> recibe lo que seleccionás y su oración, para traducir. MyMemory, solo si Google no responde.</li>
+      <li><b>Wiktionary</b> recibe la palabra, si es una sola, para saber si es un verbo conjugado.</li>
+      <li><b>Tu navegador</b> guarda los ajustes y tus últimas palabras. Nada más.</li>
+      <li><b>Formularios:</b> no los lee. Igual, no selecciones contraseñas con la extensión activada.</li>
+    </ul>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>TransWord · licencia MIT · hecha por <a href="https://github.com/naelserin1">@naelserin1</a></span>
+    <div class="links">
+      <a href="https://github.com/naelserin1/transword">Código</a>
+      <a href="https://github.com/naelserin1/transword/releases">Versiones</a>
+      <a href="privacidad.html">Privacidad</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
