@@ -1,10 +1,16 @@
-# Al subir una etiqueta vX.Y.Z prueba el código, arma los paquetes, firma el
-# de Firefox en Mozilla y publica todo como release.
+# Publica una release con los paquetes de la extensión. Se dispara de tres formas:
+#   · al cambiar "version" en manifest.json dentro de main (lo normal),
+#   · al subir una etiqueta vX.Y.Z,
+#   · a mano, con el botón "Run workflow" de la pestaña Actions.
+# Si la release de esa versión ya existe, no hace nada.
 name: Release
 
 on:
   push:
+    branches: [main]
+    paths: [manifest.json, .github/workflows/release.yml]
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,22 +18,37 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       # Las acciones van fijadas a un commit exacto: una etiqueta se puede mover.
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
-      - name: Revisar que la versión coincida
+      - name: Ver qué versión toca publicar
+        id: version
         run: |
-          v=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
-          test "v$v" = "$GITHUB_REF_NAME" || { echo "manifest.json dice $v y la etiqueta es $GITHUB_REF_NAME"; exit 1; }
+          tag="v$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$tag" != "$GITHUB_REF_NAME" ]; then
+            echo "manifest.json dice $tag y la etiqueta es $GITHUB_REF_NAME"
+            exit 1
+          fi
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "La release $tag ya existe: no hay nada que publicar."
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - name: Probar
+        if: steps.version.outputs.publish == 'true'
         run: |
           npm ci
           npm run lint
           npm test
       - name: Armar paquetes
+        if: steps.version.outputs.publish == 'true'
         run: ./build.sh
       # Mozilla firma el .xpi sin publicarlo en su tienda ("unlisted"): así se
       # instala de forma permanente en Firefox común. Necesita dos secretos del
@@ -35,6 +56,7 @@ jobs:
       # https://addons.mozilla.org/developers/addon/api/key/
       # Sin ellos la release sale igual, con el .xpi sin firmar.
       - name: Firmar para Firefox
+        if: steps.version.outputs.publish == 'true'
         env:
           WEB_EXT_API_KEY: ${{ secrets.AMO_JWT_ISSUER }}
           WEB_EXT_API_SECRET: ${{ secrets.AMO_JWT_SECRET }}
@@ -47,9 +69,11 @@ jobs:
           unzip -q dist/transword-firefox.xpi -d signing/src
           npx --yes web-ext@10.8.0 sign --channel=unlisted --source-dir signing/src --artifacts-dir signing/out
           mv signing/out/*.xpi dist/transword-firefox.xpi
+      # Si la etiqueta todavía no existe, la crea sobre este mismo commit.
       - name: Publicar release
+        if: steps.version.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/TransWord-chrome.zip dist/transword-firefox.xpi \
-            --title "TransWord $GITHUB_REF_NAME" --notes-file .github/release-notes.md
+          gh release create "$TAG" dist/TransWord-chrome.zip dist/transword-firefox.xpi \
+            --target "$GITHUB_SHA" --title "TransWord $TAG" --notes-file .github/release-notes.md
