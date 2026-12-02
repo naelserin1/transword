@@ -2,3 +2,8 @@ dist
 store
 .github
 build.sh
+node_modules
+tests
+package.json
+package-lock.json
+eslint.config.js

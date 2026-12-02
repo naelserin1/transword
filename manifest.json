@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TransWord",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Traducí la palabra que seleccionás, dentro de su frase, sin cambiar de pestaña. Explica los términos de hacking en inglés.",
   "permissions": [
     "storage"
@@ -35,8 +35,10 @@
       ],
       "js": [
         "glossary.js",
+        "sentence.js",
         "content.js"
       ],
+      "all_frames": true,
       "run_at": "document_idle"
     }
   ],

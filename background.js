@@ -8,34 +8,66 @@ const LANGS = new Set(["en", "es", "fr", "it", "ja", "de", "pt"]);
 const FORM_LANGS = new Set(["en", "es", "fr", "it", "de", "pt"]);
 const WORD = /^\p{L}[\p{L}'’-]*$/u;
 
+// Google contesta los tipos de palabra (sustantivo, verbo…) en el idioma "hl".
+// "verb" es cómo llama a los verbos en ese idioma: si cambia uno, cambia el otro.
+const GOOGLE_LABELS = { hl: "es", verb: "verbo" };
+// Ningún pedido lleva cookies ni dice desde qué página salió.
+const PRIVATE = { credentials: "omit", referrerPolicy: "no-referrer" };
+// Wikimedia pide que cada programa que usa su API diga quién es.
+const WIKI_CLIENT =
+  "TransWord/" + chrome.runtime.getManifest().version + " (https://github.com/naelserin1/transword)";
+// Cuánto esperar antes de volver a pedirle a un servicio que avisó "demasiados pedidos".
+const PAUSE_MS = 2 * 60 * 1000;
+
 const cache = new Map();
 const formCache = new Map();
+const pausedUntil = { google: 0, wiktionary: 0 };
+let wiktionaryGone = false; // Wikimedia avisó que ese servicio ya no existe
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (!msg || typeof msg.text !== "string") return;
+  if (!msg) return;
+
+  // Un marco abrió su panel: avisar a los demás marcos de la pestaña.
+  if (msg.type === "tw-shown") {
+    if (sender.tab) {
+      const sent = chrome.tabs.sendMessage(sender.tab.id, { type: "tw-shown", frame: String(msg.frame) });
+      if (sent && sent.catch) sent.catch(() => {});
+    }
+    return;
+  }
+
+  if (typeof msg.text !== "string") return;
   const text = msg.text.slice(0, MAX_CHARS);
   const from = LANGS.has(msg.from) ? msg.from : "auto";
   const to = LANGS.has(msg.to) ? msg.to : "es";
+  const ctx = readContext(msg.context);
+  // Las ventanas privadas no dejan rastro en "Últimas palabras".
+  const keep = !(sender.tab && sender.tab.incognito);
 
   if (msg.type === "tw-translate") {
     lookup(text, from, to).then(
       (res) => {
         sendResponse(res);
-        // Las ventanas privadas no dejan rastro en "Últimas palabras".
-        if (!(sender.tab && sender.tab.incognito)) remember(text, res).catch(() => {});
+        // Con frase alrededor guarda "tw-context": recién ahí se sabe si hubo
+        // que corregir el idioma, y se guarda la traducción corregida.
+        if (keep && !ctx) remember(text, res);
       },
-      (err) => sendResponse({ error: String((err && err.message) || err) })
+      (err) => sendResponse({ error: String((err && err.message) || err), code: (err && err.code) || "down" })
     );
     return true; // la respuesta llega después (async)
   }
   if (msg.type === "tw-context") {
-    const ctx = readContext(msg.context);
     if (!ctx) return;
-    withContext(text, ctx, from, to).then(sendResponse, () => sendResponse(null));
+    const run = withContext(text, ctx, from, to);
+    run.then(
+      (res) => sendResponse(res.sentence ? { sentence: res.sentence, word: res.fixed ? res.word : null } : null),
+      () => sendResponse(null)
+    );
+    if (keep) run.then((res) => res.word && remember(text, res.word), () => {});
     return true;
   }
   if (msg.type === "tw-base") {
-    baseForm(text, from, to, readContext(msg.context)).then(sendResponse, () => sendResponse(null));
+    baseForm(text, from, to, ctx).then(sendResponse, () => sendResponse(null));
     return true;
   }
 });
@@ -48,25 +80,32 @@ function readContext(ctx) {
 
 // La frase traducida. Llega después que la palabra sola, para no frenarla.
 // Si la palabra suelta se detectó en otro idioma (la frase no se equivoca),
-// devuelve también la palabra traducida de nuevo con el idioma correcto.
+// "word" es la palabra traducida de nuevo con el idioma correcto y "fixed" lo avisa.
 async function withContext(text, ctx, from, to) {
-  const sentence = await inContext(text, ctx, from, to);
-  const word = await lookup(text, from, to).catch(() => null);
-  if (from === "auto" && word && LANGS.has(sentence.lang) && sentence.lang !== word.lang) {
+  const [sentence, word] = await Promise.all([
+    inContext(text, ctx, from, to).catch(() => null),
+    lookup(text, from, to).catch(() => null),
+  ]);
+  if (from === "auto" && sentence && word && LANGS.has(sentence.lang) && sentence.lang !== word.lang) {
     const fixed = await lookup(text, sentence.lang, to).catch(() => null);
-    if (fixed) return { sentence, word: fixed };
+    if (fixed) return { sentence, word: fixed, fixed: true };
   }
-  return { sentence };
+  return { sentence, word, fixed: false };
 }
 
 // Traduce la frase entera con la palabra marcada (<b>…</b>) para saber cómo
 // se tradujo justo esa palabra ahí. Google conserva la marca casi siempre.
 function inContext(text, ctx, from, to) {
   const q = ctx.before + "<b>" + text + "</b>" + ctx.after;
+  // En páginas que enseñan HTML la frase puede traer su propio <b>: ahí no se
+  // puede saber cuál es la marca, y se muestra la frase sin resaltar la palabra.
+  const clash = /<\/?b>/i.test(ctx.before + text + ctx.after);
   return memo("ctx|" + from + "|" + to + "|" + q, async () => {
     const res = await viaGoogle(q, from, to);
     const strip = (s) => s.replace(/<\/?b>/gi, "");
-    const m = res.translation.match(/^([\s\S]*?)<b>\s*([\s\S]*?)\s*<\/b>([\s\S]*)$/i);
+    const count = (re) => (res.translation.match(re) || []).length;
+    const one = !clash && count(/<b>/gi) === 1 && count(/<\/b>/gi) === 1;
+    const m = one && res.translation.match(/^([\s\S]*?)<b>\s*([\s\S]*?)\s*<\/b>([\s\S]*)$/i);
     const word = m ? strip(m[2]).trim() : "";
     return word
       ? { before: strip(m[1]), word, after: strip(m[3]), lang: res.lang, source: "Google" }
@@ -84,9 +123,16 @@ async function sourceLang(text, ctx, from, to) {
   return (await lookup(text, from, to)).lang;
 }
 
-// Guarda las últimas palabras buscadas (solo en este navegador).
-async function remember(text, res) {
-  if (text.length > 40 || !res.translation) return;
+// Guarda las últimas palabras buscadas (solo en este navegador). Las guarda
+// de a una, en fila: dos búsquedas que terminan juntas no se pisan.
+let saving = Promise.resolve();
+function remember(text, res) {
+  saving = saving.then(() => save(text, res)).catch(() => {});
+  return saving;
+}
+
+async function save(text, res) {
+  if (text.length > 40 || !res || !res.translation) return;
   const { history } = await chrome.storage.local.get({ history: [] });
   const key = text.toLowerCase();
   const old = history.find((h) => h.w.toLowerCase() === key && h.to === res.to);
@@ -102,13 +148,14 @@ async function baseForm(text, from, to, ctx) {
   const lang = await sourceLang(text, ctx, from, to);
   if (!FORM_LANGS.has(lang) || lang === to) return null;
 
-  // Un reintento: recién abierto el navegador el primer pedido suele fallar.
+  // Un reintento si el pedido no llegó: recién abierto el navegador el primero
+  // suele fallar. El reintento va sin la identificación, por si es lo que molesta.
   const word = text.toLowerCase();
-  const form = await verbForm(word, lang).catch(() => verbForm(word, lang));
+  const form = await verbForm(word, lang, true).catch(() => verbForm(word, lang, false));
   if (!form) return null;
 
   const base = await lookup(form.lemma, lang, to);
-  const verb = base.alternatives.find((alt) => alt.pos === "verbo");
+  const verb = base.alternatives.find((alt) => alt.verb);
   return {
     word: form.lemma,
     label: form.label,
@@ -118,15 +165,25 @@ async function baseForm(text, from, to, ctx) {
 
 // Pregunta a Wiktionary (diccionario libre) si la palabra es un verbo
 // conjugado: "went" -> { lemma: "go", label: "pasado" }. Si no, null.
-async function verbForm(word, lang) {
+// Es un servicio experimental de Wikimedia: si lo retiran o lo limitan, la
+// traducción sigue andando, solo que sin el dato del verbo.
+async function verbForm(word, lang, identify) {
   const key = lang + "|" + word;
   if (formCache.has(key)) return formCache.get(key);
+  if (wiktionaryGone || Date.now() < pausedUntil.wiktionary) return null;
 
-  const res = await fetch(
+  const res = await request(
     "https://en.wiktionary.org/api/rest_v1/page/definition/" + encodeURIComponent(word),
-    { signal: AbortSignal.timeout(6000) }
+    6000,
+    identify ? { "Api-User-Agent": WIKI_CLIENT } : undefined
   );
-  if (!res.ok && res.status !== 404) throw new Error("wiktionary " + res.status);
+  if (res.status === 410 || res.status === 501) {
+    wiktionaryGone = true; // el servicio ya no existe: no seguir preguntando
+    return null;
+  }
+  if (res.status === 429 || res.status === 503) pausedUntil.wiktionary = Date.now() + PAUSE_MS;
+  // Otro error del servidor: sin dato por ahora, y se pregunta de nuevo la próxima vez.
+  if (!res.ok && res.status !== 404) return null;
 
   let form = null;
   const data = res.ok ? await res.json() : {};
@@ -179,10 +236,34 @@ function tenseLabel(description, lang) {
   return lang === "en" ? null : "forma";
 }
 
+// Un error con su motivo, para que el panel pueda explicarlo:
+// "offline" (sin internet), "limit" (demasiados pedidos) o "down" (no responde).
+function fail(code, message) {
+  const err = new Error(message);
+  err.code = code;
+  return err;
+}
+
+async function request(url, ms, headers) {
+  try {
+    return await fetch(url, { ...PRIVATE, headers, signal: AbortSignal.timeout(ms) });
+  } catch (err) {
+    const offline = typeof navigator !== "undefined" && navigator.onLine === false;
+    throw fail(offline ? "offline" : "down", String((err && err.message) || err));
+  }
+}
+
 // Traducción con memoria: lo ya consultado no se vuelve a pedir.
+// Ninguno de los dos traductores promete estar siempre: si fallan los dos,
+// el error dice el motivo más útil para quien lee (sin internet > límite > caído).
 function lookup(text, from, to) {
   return memo(from + "|" + to + "|" + text.toLowerCase(), () =>
-    viaGoogle(text, from, to).catch(() => viaMyMemory(text, from, to)) // plan B
+    viaGoogle(text, from, to).catch((first) =>
+      viaMyMemory(text, from, to).catch((second) => {
+        const code = ["offline", "limit"].find((c) => first.code === c || second.code === c);
+        throw fail(code || "down", first.message + " · " + second.message);
+      })
+    )
   );
 }
 
@@ -202,13 +283,19 @@ function memo(key, make) {
 
 // Traductor de Google (gratis, sin clave). Devuelve también sinónimos por
 // tipo de palabra y la lectura en letras latinas (para japonés).
+// Es una dirección no oficial, sin límites publicados: puede negarse (429).
 async function viaGoogle(text, from, to) {
+  if (Date.now() < pausedUntil.google) throw fail("limit", "google en pausa");
   const url =
     "https://translate.googleapis.com/translate_a/single" +
-    `?client=gtx&sl=${from}&tl=${to}&hl=es&dt=t&dt=bd&dt=rm&q=` +
+    `?client=gtx&sl=${from}&tl=${to}&hl=${GOOGLE_LABELS.hl}&dt=t&dt=bd&dt=rm&q=` +
     encodeURIComponent(text);
-  const res = await fetch(url, { signal: AbortSignal.timeout(12000) });
-  if (!res.ok) throw new Error("google " + res.status);
+  const res = await request(url, 12000);
+  if (res.status === 429) {
+    pausedUntil.google = Date.now() + PAUSE_MS; // un rato sin insistir: va directo al plan B
+    throw fail("limit", "google 429");
+  }
+  if (!res.ok) throw fail("down", "google " + res.status);
   const data = await res.json();
 
   const parts = Array.isArray(data[0]) ? data[0] : [];
@@ -216,7 +303,7 @@ async function viaGoogle(text, from, to) {
     .map((part) => (part && typeof part[0] === "string" ? part[0] : ""))
     .join("")
     .trim();
-  if (!translation) throw new Error("google sin resultado");
+  if (!translation) throw fail("down", "google sin resultado");
 
   // El último tramo trae las lecturas: [null, null, destino, origen].
   const last = parts[parts.length - 1];
@@ -227,6 +314,7 @@ async function viaGoogle(text, from, to) {
   const alternatives = (Array.isArray(data[1]) ? data[1] : [])
     .map((entry) => ({
       pos: String(entry[0] || ""),
+      verb: entry[0] === GOOGLE_LABELS.verb,
       terms: (Array.isArray(entry[1]) ? entry[1] : []).slice(0, 5).map(String),
     }))
     .filter((alt) => alt.terms.length);
@@ -238,21 +326,22 @@ async function viaGoogle(text, from, to) {
 // MyMemory (gratis, sin clave, unas 5000 letras por día).
 async function viaMyMemory(text, from, to) {
   // MyMemory no detecta el idioma solo: se adivina por el tipo de letra.
-  const lang =
-    from !== "auto" ? from : /[぀-ヿ一-鿿]/.test(text) ? "ja" : "en";
+  const lang = from !== "auto" ? from : /[\u3040-\u30FF\u4E00-\u9FFF]/.test(text) ? "ja" : "en";
   const url =
     `https://api.mymemory.translated.net/get?langpair=${lang}|${to}&q=` +
     encodeURIComponent(text);
-  const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
-  if (!res.ok) throw new Error("mymemory " + res.status);
-  const data = await res.json();
+  const res = await request(url, 8000);
+  const data = await res.json().catch(() => ({}));
 
   const translation = String(
     (data.responseData && data.responseData.translatedText) || ""
   ).trim();
-  if (!translation || data.responseStatus !== 200) {
-    throw new Error("sin traducción");
+  const status = Number(data.responseStatus);
+  // Cuando se acaba el cupo del día, MyMemory lo avisa en lugar de traducir.
+  if (res.status === 429 || status === 429 || /^MYMEMORY WARNING/i.test(translation)) {
+    throw fail("limit", "mymemory sin cupo");
   }
+  if (!res.ok || !translation || status !== 200) throw fail("down", "mymemory " + res.status);
 
   const seen = new Set([translation.toLowerCase(), text.toLowerCase()]);
   const terms = [];
@@ -266,7 +355,7 @@ async function viaMyMemory(text, from, to) {
 
   return {
     translation,
-    alternatives: terms.length ? [{ pos: "también", terms }] : [],
+    alternatives: terms.length ? [{ pos: "también", verb: false, terms }] : [],
     lang,
     to,
     reading: "",

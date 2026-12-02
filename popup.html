@@ -16,6 +16,7 @@
         }
       }
       * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
       body {
         margin: 0;
         width: 300px;
@@ -158,6 +159,21 @@
           <option value="tr">Arriba derecha</option>
           <option value="tl">Arriba izquierda</option>
         </select>
+      </label>
+    </div>
+
+    <div class="card">
+      <label class="line">
+        <span>Glosario<small>Jerga de hacking</small></span>
+        <select id="glossary">
+          <option value="all">Todos los sitios</option>
+          <option value="sites">Solo mis sitios</option>
+          <option value="off">Apagado</option>
+        </select>
+      </label>
+      <label class="line" id="site-line" hidden>
+        <span>Usar en este sitio<small id="site"></small></span>
+        <input class="switch" type="checkbox" id="site-on" />
       </label>
     </div>
 
