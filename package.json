@@ -1,0 +1,14 @@
+{
+  "name": "transword",
+  "private": true,
+  "description": "Herramientas para desarrollar TransWord. La extensión no usa nada de esto: no tiene dependencias.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test",
+    "lint": "eslint ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.1.0"
+  }
+}

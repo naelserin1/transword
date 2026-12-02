@@ -6,7 +6,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-FILES=(manifest.json background.js glossary.js content.js popup.html popup.js icons)
+# La licencia MIT pide que LICENSE viaje con cada copia.
+FILES=(manifest.json background.js glossary.js sentence.js content.js popup.html popup.js icons LICENSE)
 VERSION=$(python3 -c 'import json;print(json.load(open("manifest.json"))["version"])')
 mkdir -p dist
 rm -f dist/*.zip dist/*.xpi

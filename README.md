@@ -32,7 +32,7 @@ Hecha para leer cursos de ciberseguridad en inglés (HackTheBox, TryHackMe, docu
 | | |
 |---|---|
 | **Traduce en contexto** | Manda la oración entera y te muestra cómo se tradujo justo esa palabra ahí. *went* en "then went for a public exploit" → **buscamos**, no "fue". |
-| **Explica la jerga de hacking** | 101 términos que en ciberseguridad se dicen en inglés (*payload*, *reverse shell*, *foothold*, *privilege escalation*…) con una explicación corta en español. |
+| **Explica la jerga de hacking** | 101 términos que en ciberseguridad se dicen en inglés (*payload*, *reverse shell*, *foothold*, *privilege escalation*…) con una explicación corta en español. Si la palabra también es de todos los días (*root*, *scan*, *token*), avisa que es un "posible término" y te deja ver los significados comunes. |
 | **Verbos conjugados** | Te dice el tiempo y la forma normal: *went* → pasado de **go**. |
 | **7 idiomas** | Inglés, español, francés, italiano, japonés (con lectura en letras latinas), alemán y portugués. Detecta el idioma solo. |
 | **Modo minimalista** | Solo la traducción, en una esquina. |
@@ -79,10 +79,12 @@ Cargá la carpeta clonada con **Cargar descomprimida** (Chrome) o el `manifest.j
 
 ## Cómo se usa
 
-- **Doble clic** en una palabra, o arrastrá para seleccionar una frase (hasta 200 letras).
+- **Doble clic** en una palabra, o arrastrá para seleccionar una frase (hasta 200 letras). También sirve seleccionar con el teclado (Shift + flechas).
 - El panel aparece en una esquina sin tapar el texto. `Esc`, la ✕ o un clic afuera lo cierra.
 - Desde el ícono de la extensión: idiomas, posición del panel, modo minimalista, apagarla y ver tus últimas palabras.
-- En campos de texto y formularios no hace nada, así no se mete con lo que escribís.
+- El glosario de hacking puede estar en todos los sitios, solo en los que elijas (por ejemplo, tus plataformas de cursos) o apagado.
+- Funciona también en el contenido embebido dentro de una página (los *iframes* que usan algunas plataformas de cursos).
+- En campos de texto y formularios no hace nada: nunca lee lo que escribís.
 
 ## Privacidad
 
@@ -90,7 +92,10 @@ TransWord no tiene servidores, cuentas, publicidad ni estadísticas.
 
 - El texto que seleccionás y su oración van a **Google Translate** para traducirlos (o a **MyMemory** si Google no responde).
 - Si es una sola palabra, también va a **Wiktionary** para saber si es un verbo conjugado.
+- Esos pedidos van sin cookies y sin decir desde qué página salen. A Wiktionary, la extensión se presenta como "TransWord" (Wikimedia lo pide a los programas que usan su API); eso identifica al programa, no a vos.
 - Los ajustes y las últimas palabras se guardan solo en tu navegador. Lo que buscás en ventanas privadas no queda en la lista.
+
+Los tres servicios son gratuitos y ninguno promete estar siempre disponible. Si Google limita los pedidos, traduce MyMemory (el panel lo indica); si ninguno responde, el panel dice por qué.
 
 No selecciones contraseñas ni datos privados con la extensión activada. Política completa: [transword-app.vercel.app/privacidad](https://transword-app.vercel.app/privacidad).
 
@@ -99,12 +104,30 @@ No selecciones contraseñas ni datos privados con la extensión activada. Polít
 | Archivo | Qué hace |
 |---|---|
 | `content.js` | Detecta la selección y su oración, y dibuja el panel (aislado con Shadow DOM). |
-| `glossary.js` | Glosario de términos de hacking. Para sumar uno, agregá una línea. |
+| `glossary.js` | Glosario de términos de hacking. Para sumar uno, agregá una línea (con `amb: true` si la palabra también es de todos los días). |
+| `sentence.js` | Recorta la oración que rodea a la palabra. |
 | `background.js` | Pide las traducciones (Google, con MyMemory de respaldo) y los tiempos verbales (Wiktionary). |
 | `popup.html` · `popup.js` | Ajustes y últimas palabras. |
 | `build.sh` | Arma los paquetes para Chrome y Firefox en `dist/`. |
+| `tests/` | Pruebas del glosario, las oraciones y los pedidos de traducción. |
 
-Para sacar una versión: subí `version` en `manifest.json`, hacé commit y subí la etiqueta (`git tag v1.0.1 && git push --tags`). GitHub arma los paquetes y publica la release solo.
+La extensión no tiene dependencias. Para revisar el código y correr las pruebas hace falta Node 22 o más nuevo:
+
+```bash
+npm install
+```
+
+```bash
+npm test
+```
+
+```bash
+npm run lint
+```
+
+Para sacar una versión: subí `version` en `manifest.json`, hacé commit y subí la etiqueta (`git tag v1.1.0 && git push --tags`). GitHub prueba el código, arma los paquetes y publica la release solo.
+
+**Firma para Firefox.** Si el repositorio tiene los secretos `AMO_JWT_ISSUER` y `AMO_JWT_SECRET` (se generan en [addons.mozilla.org/developers/addon/api/key](https://addons.mozilla.org/developers/addon/api/key/) y se cargan en *Settings → Secrets and variables → Actions*), la release hace firmar el `.xpi` por Mozilla sin publicarlo en su tienda, y así se instala de forma permanente en Firefox común. Sin esos secretos el `.xpi` sale sin firmar, como hasta ahora. Mozilla firma cada número de versión una sola vez.
 
 ¿Falta un término en el glosario o algo traduce mal? Abrí un [issue](https://github.com/naelserin1/transword/issues) o mandá un pull request.
 

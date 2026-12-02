@@ -6,17 +6,41 @@
   window.__transword = true;
 
   const MAX_CHARS = 200;
+  const NEAR = 400; // letras que se leen a cada lado para armar la oración
   const WORD = /^\p{L}[\p{L}'’-]*$/u;
   // Letras que no son latinas (japonés, etc.): ahí sirve mostrar la lectura.
-  const NON_LATIN = /[^\u0000-ɏḀ-ỿ -⁯]/;
-  const RELOAD = "Recargá la página para volver a usar TransWord.";
+  // eslint-disable-next-line no-control-regex -- el rango arranca en U+0000 a propósito
+  const NON_LATIN = /[^\u0000-\u024F\u1E00-\u1EFF\u2000-\u206F]/;
+  // Donde se escribe: TransWord nunca lee lo que hay ahí.
+  const FIELD = "input, textarea, select, [contenteditable]:not([contenteditable='false'])";
+  const SELECT_KEYS = new Set([
+    "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown",
+  ]);
+  const IN_FRAME = window !== window.top;
+  const FRAME = Math.random().toString(36).slice(2); // para distinguir los marcos de una página
+  const ERRORS = {
+    limit: "El traductor está limitando los pedidos. Probá de nuevo en unos minutos.",
+    offline: "No hay conexión. Revisá tu internet.",
+    down: "El traductor no responde. Probá de nuevo en un rato.",
+    reload: "Recargá la página para volver a usar TransWord.",
+  };
 
-  const cfg = { enabled: true, corner: "br", minimal: false, from: "auto", to: "es" };
+  const cfg = {
+    enabled: true,
+    corner: "br",
+    minimal: false,
+    from: "auto",
+    to: "es",
+    glossary: "all", // "all", "sites" (solo en glossarySites) u "off"
+    glossarySites: [],
+  };
 
   let host = null;
   let ui = null;
   let current = null; // lo que muestra el panel ahora
   let requestId = 0;
+  let downInField = false;
+  let keySelecting = false;
 
   chrome.storage.local.get(cfg, (saved) => {
     Object.assign(cfg, saved);
@@ -24,14 +48,17 @@
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "local") return;
     let langChanged = false;
+    let glossaryChanged = false;
     for (const key of Object.keys(changes)) {
       if (!(key in cfg) || changes[key].newValue === undefined) continue;
       cfg[key] = changes[key].newValue;
       if (key === "from" || key === "to") langChanged = true;
+      if (key === "glossary" || key === "glossarySites") glossaryChanged = true;
     }
     if (!cfg.enabled) {
       hide();
     } else if (current && host && !host.hidden) {
+      if (glossaryChanged) current.term = findTerm(current.text, current.context);
       if (langChanged) lookup(current.text, current.context);
       else {
         paint();
@@ -40,11 +67,37 @@
     }
   });
 
+  chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+    if (!msg) return;
+    // Otro marco de esta página abrió su panel: este se cierra.
+    if (msg.type === "tw-shown" && msg.frame !== FRAME) hide();
+    // El menú de la extensión pregunta en qué sitio estás.
+    if (msg.type === "tw-site" && !IN_FRAME) sendResponse(location.hostname);
+  });
+
+  document.addEventListener(
+    "mousedown",
+    (e) => {
+      downInField = inField(e);
+    },
+    true
+  );
   document.addEventListener("mouseup", onMouseUp, true);
   document.addEventListener(
     "keydown",
     (e) => {
       if (e.key === "Escape") hide();
+      else if (e.shiftKey && SELECT_KEYS.has(e.key)) keySelecting = true;
+    },
+    true
+  );
+  // Selección con el teclado (Shift + flechas): se lee al soltar Shift.
+  document.addEventListener(
+    "keyup",
+    (e) => {
+      if (e.key !== "Shift" || !keySelecting) return;
+      keySelecting = false;
+      if (cfg.enabled && !inField(e)) readSelection();
     },
     true
   );
@@ -52,44 +105,88 @@
   function onMouseUp(e) {
     if (!cfg.enabled) return;
     if (host && e.composedPath().includes(host)) return; // clic en el panel
-    const target = e.target;
-    if (
-      target instanceof Element &&
-      target.closest("input, textarea, [contenteditable]:not([contenteditable='false'])")
-    ) {
-      return; // nunca leer lo que escribís en formularios
-    }
-
+    // Nunca leer lo que escribís en formularios: ni si el clic empezó en un
+    // campo ni si terminó en uno.
+    const field = downInField || inField(e);
+    downInField = false;
+    if (field) return;
     // Esperar un instante: el navegador actualiza la selección después del clic.
-    setTimeout(() => {
-      const selection = window.getSelection();
-      const text = String(selection || "")
-        .replace(/\s+/g, " ")
-        .trim();
-      if (!text) {
-        hide();
-        return;
+    setTimeout(readSelection, 10);
+  }
+
+  function readSelection() {
+    // Un marco diminuto (publicidad, botones): el panel no entraría.
+    if (IN_FRAME && (window.innerWidth < 240 || window.innerHeight < 120)) return;
+    const selection = window.getSelection();
+    if (!selection || touchesField(selection)) return;
+    const text = String(selection).replace(/\s+/g, " ").trim();
+    if (!text) {
+      hide();
+      return;
+    }
+    if (text.length > MAX_CHARS || !/\p{L}/u.test(text)) return;
+    let context = null;
+    try {
+      context = contextOf(selection);
+    } catch {}
+    // La misma palabra en otra oración se traduce de nuevo: puede cambiar.
+    const shown = current && host && !host.hidden;
+    if (shown && text === current.text && sameContext(context, current.context)) return;
+    lookup(text, context);
+  }
+
+  function sameContext(a, b) {
+    if (!a || !b) return !a && !b;
+    return a.before === b.before && a.after === b.after;
+  }
+
+  // ¿El evento pasó dentro de un campo donde se escribe?
+  function inField(e) {
+    return e.composedPath().some((node) => node instanceof Element && node.matches(FIELD));
+  }
+
+  function isField(node) {
+    const element = node && (node.nodeType === 1 ? node : node.parentElement);
+    return !!(element && element.closest(FIELD));
+  }
+
+  // ¿La selección está dentro de un campo, o pasa por encima de uno?
+  function touchesField(selection) {
+    if (document.designMode === "on") return true;
+    if (isField(selection.anchorNode) || isField(selection.focusNode)) return true;
+
+    let pageText = false; // hay texto de la página realmente seleccionado
+    for (let i = 0; i < selection.rangeCount; i++) {
+      const range = selection.getRangeAt(i);
+      if (range.collapsed) continue;
+      pageText = true;
+      const top = range.commonAncestorContainer;
+      if (isField(top)) return true;
+      if (top.nodeType !== 1) continue;
+      for (const field of top.querySelectorAll(FIELD)) {
+        if (range.intersectsNode(field)) return true;
       }
-      if (text.length > MAX_CHARS || !/\p{L}/u.test(text)) return;
-      if (current && text === current.text && host && !host.hidden) return;
-      let context = null;
-      try {
-        context = contextOf(selection);
-      } catch {}
-      lookup(text, context);
-    }, 10);
+    }
+    if (pageText) return false;
+
+    // Chrome informa como selección lo que marcás dentro de una caja de texto
+    // aunque en la página no haya nada seleccionado.
+    let active = document.activeElement;
+    while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+      active = active.shadowRoot.activeElement;
+    }
+    return isField(active);
   }
 
   const BLOCK =
     "p, li, td, th, dd, dt, h1, h2, h3, h4, h5, h6, blockquote, figcaption, caption, summary, label, article, section, div, body";
-  const SENTENCE_START = /(?:[.!?]["')\]]*\s+|[。！？]|\n\s*\n|\n(?=\s*[-*•\d]))/g;
-  const SENTENCE_END = /[.!?]["')\]]*(?=\s|$)|[。！？]|\n\s*\n|\n(?=\s*[-*•\d])/;
 
   // La oración donde está lo que seleccionaste, para traducir con contexto.
   // Devuelve { before, after } o null si no hay una frase alrededor.
   function contextOf(selection) {
     if (!selection || !selection.rangeCount) return null;
     const range = selection.getRangeAt(0);
+    if (range.collapsed) return null; // la selección no está en el texto de la página
     const selected = range.toString();
     if (selected.trim().length > 60) return null; // ya es una frase
 
@@ -99,54 +196,80 @@
     const block = startEl.closest(BLOCK);
     if (!block || !block.contains(range.endContainer)) return null;
 
-    const all = block.textContent || "";
-    if (all.length > 200000) return null;
-    const head = document.createRange();
-    head.selectNodeContents(block);
-    head.setEnd(range.startContainer, range.startOffset);
-    const start = head.toString().length;
-    const end = start + selected.length;
-
-    let before = all.slice(Math.max(0, start - 400), start);
-    let after = all.slice(end, end + 400);
-    let cut = 0;
-    for (const m of before.matchAll(SENTENCE_START)) cut = m.index + m[0].length;
-    before = before.slice(cut);
-    const stop = after.match(SENTENCE_END);
-    if (stop) after = after.slice(0, stop.index + (stop[0].trim() ? stop[0].length : 0));
-
-    before = (before + selected.match(/^\s*/)[0]).replace(/\s+/g, " ").replace(/^ /, "").slice(-300);
-    after = (selected.match(/\s*$/)[0] + after).replace(/\s+/g, " ").replace(/ $/, "").slice(0, 300);
-    if ((before + after).replace(/[\s\p{P}]/gu, "").length < 6) return null;
-    return { before, after };
+    return globalThis.TW_SENTENCE(
+      textNear(block, range.startContainer, range.startOffset, -1),
+      selected,
+      textNear(block, range.endContainer, range.endOffset, 1)
+    );
   }
 
-  // ¿Lo seleccionado es (o es parte de) un término de hacking del glosario?
-  // Mira hasta 2 palabras antes y después: "shell" en "reverse shell".
+  // Hasta NEAR letras del bloque antes (dir = -1) o después (dir = 1) de un
+  // punto. Camina solo los textos cercanos: en páginas enormes, leer el bloque
+  // entero en cada selección es lento.
+  function textNear(block, node, offset, dir) {
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+    let out = "";
+    if (node.nodeType === 3) {
+      out = dir < 0 ? node.data.slice(Math.max(0, offset - NEAR), offset) : node.data.slice(offset, offset + NEAR);
+      walker.currentNode = node;
+    } else {
+      // El punto está entre dos hijos de un elemento.
+      let at = node.childNodes[offset];
+      if (!at) {
+        // Después del último hijo: seguir desde el final de lo que contiene.
+        at = node;
+        while (at.lastChild) at = at.lastChild;
+        if (at.nodeType === 3 && dir < 0) out = at.data.slice(-NEAR);
+      } else if (at.nodeType === 3 && dir > 0) {
+        out = at.data.slice(0, NEAR);
+      } else if (dir > 0 && at.previousSibling) {
+        // Hacia adelante hay que incluir lo que contiene "at": se arranca
+        // desde el final de lo anterior.
+        at = at.previousSibling;
+        while (at.lastChild) at = at.lastChild;
+      } else if (dir > 0) {
+        at = node; // "at" es el primer hijo: desde el padre, lo siguiente es "at"
+      }
+      walker.currentNode = at;
+    }
+    while (out.length < NEAR && (dir < 0 ? walker.previousNode() : walker.nextNode())) {
+      const data = walker.currentNode.data;
+      out = dir < 0 ? data + out : out + data;
+    }
+    return dir < 0 ? out.slice(-NEAR) : out.slice(0, NEAR);
+  }
+
+  // El glosario de hacking, si está prendido para este sitio.
   function findTerm(text, context) {
     const find = globalThis.TW_FIND_TERM;
-    if (!find) return null;
-    const words = (s) => s.split(/\s+/).filter(Boolean);
-    const sel = words(text);
-    if (!sel.length || sel.length > 4) return null;
-    const pre = context ? words(context.before).slice(-2) : [];
-    const post = context ? words(context.after).slice(0, 2) : [];
+    if (!find || cfg.glossary === "off") return null;
+    if (cfg.glossary === "sites" && !siteHosts().some(inSites)) return null;
+    return find(text, context);
+  }
 
-    let best = null;
-    for (let i = 0; i <= pre.length; i++) {
-      for (let j = 0; j <= post.length; j++) {
-        const phrase = [...pre.slice(pre.length - i), ...sel, ...post.slice(0, j)];
-        if (best && phrase.length <= best.size) continue;
-        const entry = find(phrase.join(" "));
-        if (entry) best = { entry, size: phrase.length };
-      }
+  function inSites(hostname) {
+    const name = String(hostname).toLowerCase();
+    return (cfg.glossarySites || []).some((site) => name === site || name.endsWith("." + site));
+  }
+
+  // El sitio de este marco y, si está embebido, el de la página que lo contiene.
+  function siteHosts() {
+    const hosts = [location.hostname];
+    if (!IN_FRAME) return hosts;
+    try {
+      hosts.push(window.top.location.hostname);
+    } catch {
+      const origins = location.ancestorOrigins; // otro sitio: solo Chrome lo dice
+      try {
+        if (origins && origins.length) hosts.push(new URL(origins[origins.length - 1]).hostname);
+      } catch {}
     }
-    return best && best.entry;
+    return hosts;
   }
 
   function send(msg) {
     try {
-      return chrome.runtime.sendMessage(msg);
+      return Promise.resolve(chrome.runtime.sendMessage(msg));
     } catch (err) {
       return Promise.reject(err); // la extensión se actualizó: hay que recargar
     }
@@ -168,6 +291,9 @@
     current = state;
     paint();
 
+    // Con marcos embebidos, que quede un solo panel abierto en la página.
+    if (IN_FRAME || window.frames.length) send({ type: "tw-shown", frame: FRAME }).catch(() => {});
+
     // Aparte: la frase traducida, que llega un poco después.
     if (context) {
       send({ type: "tw-context", text, context, from: cfg.from, to: cfg.to }).then(
@@ -181,19 +307,19 @@
       );
     }
 
-    send({ type: "tw-translate", text, from: cfg.from, to: cfg.to }).then(
+    send({ type: "tw-translate", text, context, from: cfg.from, to: cfg.to }).then(
       (res) => {
         if (id !== requestId) return; // ya seleccionaste otra cosa
         state.loading = false;
         if (!res || res.error) {
-          if (!state.result) state.error = "No pude traducir. Revisá tu conexión.";
+          if (!state.result) state.error = ERRORS[res && res.code] || ERRORS.down;
         } else if (!state.result) state.result = res; // la frase pudo corregir el idioma antes
         paint();
       },
       () => {
         if (id !== requestId) return;
         state.loading = false;
-        state.error = RELOAD;
+        state.error = ERRORS.reload;
         paint();
       }
     );
@@ -244,14 +370,17 @@
   }
 
   function build() {
-    host = document.createElement("div");
-    host.id = "transword-host";
-    const root = host.attachShadow({ mode: "open" });
+    // Etiqueta propia: las reglas del sitio para "div" no la alcanzan. Y cerrada:
+    // la página no puede leer lo que muestra el panel.
+    host = document.createElement("transword-panel");
+    const root = host.attachShadow({ mode: "closed" });
 
     const style = document.createElement("style");
     style.textContent = CSS;
 
     const panel = el("div", "panel");
+    panel.setAttribute("role", "region");
+    panel.setAttribute("aria-label", "Traducción de TransWord");
 
     const head = el("div", "head");
     const langs = el("span", "langs");
@@ -271,6 +400,10 @@
 
     const row = el("div", "row");
     const main = el("div", "main");
+    // Los lectores de pantalla anuncian la traducción cuando llega.
+    main.setAttribute("role", "status");
+    main.setAttribute("aria-live", "polite");
+    main.setAttribute("aria-atomic", "true");
     const expandBtn = button("expand", ICON.expand, "Ver todo", () => setMinimal(false));
     row.append(main, expandBtn);
 
@@ -285,7 +418,8 @@
     root.append(style, panel);
 
     ui = { panel, langs, copy: copyBtn, word, reading, main, mainReading, note, term, base, sentence, alts };
-    (document.body || document.documentElement).appendChild(host);
+    // Colgado de <html>, no de <body>: así no lo mueven los estilos del cuerpo.
+    document.documentElement.appendChild(host);
   }
 
   function paint() {
@@ -313,10 +447,12 @@
     // Término de hacking: se muestra al instante, sin esperar la traducción.
     if (term) {
       const label = el("div", "label");
-      label.append(el("span", "", "Término de hacking · "), el("b", "", term.t));
+      const kind = term.amb ? "Posible término de hacking · " : "Término de hacking · ";
+      label.append(el("span", "", kind), el("b", "", term.t));
       ui.term.append(label, el("div", "def", term.d));
     }
 
+    ui.main.setAttribute("aria-busy", String(loading));
     if (loading) {
       ui.main.textContent = "";
       ui.main.classList.add("loading");
@@ -337,6 +473,8 @@
       ui.note.textContent = "en esta frase · suelta: " + result.translation;
     }
     ui.langs.textContent = `${String(result.lang).toUpperCase()} → ${String(result.to).toUpperCase()}`;
+    // Google no respondió y tradujo el servicio de respaldo, que traduce peor.
+    if (result.source && result.source !== "Google") ui.langs.textContent += " · " + result.source;
 
     if (result.reading && NON_LATIN.test(text)) ui.reading.textContent = result.reading;
     if (!inSentence && result.readingTo && NON_LATIN.test(result.translation)) {
@@ -359,14 +497,15 @@
       ui.sentence.append(el("div", "label", "Frase"), line);
     }
 
-    // Con un término de hacking, los significados de diccionario ("shell":
-    // cáscara, concha…) confunden más de lo que ayudan.
+    // Con un término de hacking seguro ("reverse shell"), los significados de
+    // diccionario confunden más de lo que ayudan. Si la palabra también es de
+    // todos los días ("root", "scan"), se muestran igual.
     const same = result.translation.toLowerCase();
-    for (const alt of term ? [] : result.alternatives || []) {
+    for (const alt of term && !term.amb ? [] : result.alternatives || []) {
       // No repetir una fila que solo dice lo mismo que la traducción principal.
       if (alt.terms.every((t) => t.toLowerCase() === same)) continue;
       // Con verbo conjugado, la fila "verbo" repite lo que ya dice la forma normal.
-      if (base && alt.pos === "verbo") continue;
+      if (base && alt.verb) continue;
       const line = el("div", "alt");
       line.append(el("span", "pos", alt.pos), el("span", "terms", alt.terms.join(" · ")));
       ui.alts.append(line);
@@ -429,12 +568,26 @@
   };
 
   const CSS = `
+    /* Todo con !important: dentro del panel, estas reglas le ganan a las del sitio. */
     :host {
-      all: initial;
-      position: fixed;
-      z-index: 2147483647;
-      width: 320px;
-      max-width: calc(100vw - 32px);
+      all: initial !important;
+      display: block !important;
+      position: fixed !important;
+      z-index: 2147483647 !important;
+      width: 320px !important;
+      max-width: calc(100vw - 32px) !important;
+      direction: ltr !important;
+    }
+    :host([hidden]) { display: none !important; }
+    :host([data-minimal]) { width: max-content !important; max-width: min(320px, calc(100vw - 32px)) !important; }
+    :host([data-corner="br"]) { right: 16px !important; bottom: 16px !important; }
+    :host([data-corner="bl"]) { left: 16px !important; bottom: 16px !important; }
+    :host([data-corner="tr"]) { right: 16px !important; top: 16px !important; }
+    :host([data-corner="tl"]) { left: 16px !important; top: 16px !important; }
+
+    [hidden] { display: none !important; }
+
+    .panel {
       font: 14px/1.4 "Inter", system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans CJK JP", sans-serif;
       -webkit-font-smoothing: antialiased;
 
@@ -452,9 +605,17 @@
       --skel-b: #e2e2e2;
       --shadow: 0 1px 2px rgba(0, 0, 0, .06), 0 12px 32px rgba(0, 0, 0, .14);
       color-scheme: light;
+
+      background: var(--bg);
+      color: var(--fg);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 10px 14px 14px;
+      box-shadow: var(--shadow);
+      animation: in .14s ease-out;
     }
     @media (prefers-color-scheme: dark) {
-      :host {
+      .panel {
         --bg: #0a0a0a;
         --fg: #fafafa;
         --muted: #9a9a9a;
@@ -469,24 +630,6 @@
         --shadow: 0 0 0 1px rgba(255, 255, 255, .02), 0 14px 38px rgba(0, 0, 0, .6);
         color-scheme: dark;
       }
-    }
-    :host([hidden]) { display: none; }
-    :host([data-minimal]) { width: max-content; max-width: min(320px, calc(100vw - 32px)); }
-    :host([data-corner="br"]) { right: 16px; bottom: 16px; }
-    :host([data-corner="bl"]) { left: 16px; bottom: 16px; }
-    :host([data-corner="tr"]) { right: 16px; top: 16px; }
-    :host([data-corner="tl"]) { left: 16px; top: 16px; }
-
-    [hidden] { display: none !important; }
-
-    .panel {
-      background: var(--bg);
-      color: var(--fg);
-      border: 1px solid var(--line);
-      border-radius: 12px;
-      padding: 10px 14px 14px;
-      box-shadow: var(--shadow);
-      animation: in .14s ease-out;
     }
     @keyframes in {
       from { opacity: 0; transform: translateY(6px); }
