@@ -125,7 +125,7 @@ npm test
 npm run lint
 ```
 
-Para sacar una versión: subí `version` en `manifest.json`, hacé commit y subí la etiqueta (`git tag v1.1.0 && git push --tags`). GitHub prueba el código, arma los paquetes y publica la release solo.
+Para sacar una versión: subí `version` en `manifest.json` y llevá ese cambio a `main`. GitHub prueba el código, arma los paquetes, crea la etiqueta y publica la release solo. También se puede publicar subiendo la etiqueta a mano (`git tag v1.1.0 && git push --tags`) o con el botón **Run workflow** de la pestaña Actions. Si la release de esa versión ya existe, no hace nada.
 
 **Firma para Firefox.** Si el repositorio tiene los secretos `AMO_JWT_ISSUER` y `AMO_JWT_SECRET` (se generan en [addons.mozilla.org/developers/addon/api/key](https://addons.mozilla.org/developers/addon/api/key/) y se cargan en *Settings → Secrets and variables → Actions*), la release hace firmar el `.xpi` por Mozilla sin publicarlo en su tienda, y así se instala de forma permanente en Firefox común. Sin esos secretos el `.xpi` sale sin firmar, como hasta ahora. Mozilla firma cada número de versión una sola vez.
 
